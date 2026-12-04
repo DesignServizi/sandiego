@@ -640,7 +640,7 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
           <button class="btn btn-gold" id="camBtn" type="button">📷 Scatta</button>
           <button class="btn btn-outline" id="galBtn" type="button">🖼 Galleria</button>
         </div>
-        <p class="lead" id="galHint" style="margin:8px 0 0;font-size:.9em">ℹ️ Dalla galleria puoi scegliere al massimo 5 foto alla volta (e 20 all'ora). Le foto scattate con l'app non hanno limiti. Video: al massimo 30 secondi, senza audio.</p>
+        <p class="lead" id="galHint" style="margin:8px 0 0;font-size:.9em">ℹ️ Video: al massimo 30 secondi, senza audio.</p>
 
         <input type="file" id="camInput" accept="image/*" capture="environment" hidden>
         <input type="file" id="vidInput" accept="video/*" capture="environment" hidden>
@@ -768,7 +768,7 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
     if(st.open === 'camera'){
       openCam();
     }else if(st.open === 'gallery'){
-      $('quickGo').innerHTML = '🖼<br>Galleria<br><small style="font-size:.45em;font-weight:400">massimo 5 foto alla volta</small>';
+      $('quickGo').innerHTML = '🖼<br>Galleria';
       $('quickGo').onclick = () => {
         $('quick').classList.add('hidden');
         $('galInput').click();
@@ -1503,8 +1503,6 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
 
   let queue = [];   // { file, url, state: 'wait'|'busy'|'done'|'err', el }
   let sending = false;
-  const MAX_PICK = 5;   // foto della galleria in attesa al massimo (il server ne accetta 20 all'ora); gli scatti dall'app non contano
-  let limitMsg = '';    // messaggio del server quando il limite orario e' pieno
 
   // una sola fotocamera: quella dentro la pagina (la stessa dell'apertura
   // automatica). Il selettore del telefono resta solo come ripiego
@@ -1531,21 +1529,12 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
     // un giro concluso: la coda riparte vuota
     if(queue.length && queue.every(q => q.state === 'done')) clearQueue();
 
-    // massimo MAX_PICK foto della galleria in attesa: le raffiche mandano in
-    // errore GitHub Pages. Gli scatti fatti dall'app non hanno limiti
-    // i video non vanno su GitHub: non contano nel limite delle foto
-    let room = MAX_PICK - queue.filter(q => q.state !== 'done' && !q.cam && !q.video).length;
-    let dropped = 0;
-
     Array.from(list).forEach(file => {
       const video = isVideoFile(file);
       if(!video && !/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) return;
-      if(!fromCam && !video){
-        if(room <= 0){ dropped++; return; }
-        room--;
-      }
-
-      const item = { file: file, url: URL.createObjectURL(file), state: 'wait', cam: !!fromCam, video: video };
+      // key: chiave unica della foto, il server la usa per non creare
+      // doppioni quando un invio viene ritentato dopo un buco di rete
+      const item = { file: file, url: URL.createObjectURL(file), state: 'wait', cam: !!fromCam, video: video, key: newKey() };
       const el = document.createElement('div');
 
       el.className = 'qItem';
@@ -1579,9 +1568,14 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
       $('queue').appendChild(el);
     });
 
-    $('upMsg').textContent = dropped ? '⚠️ Massimo ' + MAX_PICK + ' foto alla volta: ' + dropped + ' non aggiunte. Invia queste, poi scegli le altre.' : '';
-    $('upMsg').className = dropped ? 'msg bad' : 'msg';
+    $('upMsg').textContent = '';
+    $('upMsg').className = 'msg';
     refreshSend();
+  }
+
+  function newKey(){
+    try{ if(crypto.randomUUID) return crypto.randomUUID(); }catch(e){}
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 12);
   }
 
   function clearQueue(){
@@ -1772,7 +1766,7 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
     fd.append('a', 'upload');
     fd.append('u', code);
     fd.append('photo', ready.blob, ready.name);
-    if(item.cam) fd.append('src', 'cam');   // scatto dall'app: niente limite orario
+    fd.append('k', item.key);
 
     // un secondo tentativo: in sala la rete va e viene
     for(let attempt = 1; attempt <= 2; attempt++){
@@ -1783,13 +1777,6 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
         if(j.success){
           setState(item, 'done');
           return true;
-        }
-
-        if(j.limit){
-          // limite orario del server: inutile provare le altre
-          setState(item, 'err', 'Limite');
-          limitMsg = j.error;
-          return false;
         }
 
         setState(item, 'err', j.error || 'Errore');
@@ -1820,14 +1807,12 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
     bar.firstElementChild.style.width = '0';
 
     let ok = 0;
-    limitMsg = '';
 
     const sent = [];
 
     for(let i = 0; i < todo.length; i++){
       if(await sendOne(todo[i])){ ok++; sent.push(todo[i]); }
       bar.firstElementChild.style.width = ((i + 1) / todo.length * 100) + '%';
-      if(limitMsg) break;
     }
 
     sending = false;
@@ -1836,10 +1821,7 @@ nav button[aria-selected="true"] .ic{ transform:scale(1.12); }
     const failed = todo.length - ok;
     const msg = $('upMsg');
 
-    if(limitMsg){
-      msg.className = 'msg bad';
-      msg.textContent = '⏳ ' + limitMsg + '.' + (ok ? ' Inviate ' + ok + '.' : '');
-    }else if(failed === 0){
+    if(failed === 0){
       msg.className = 'msg ok';
       msg.textContent = '✅ ' + (ok === 1 ? (sent[0].video ? 'Video inviato' : 'Foto inviata') : countText(sent) + (sent.some(q => q.video) ? ' inviati' : ' inviate')) + '. Grazie!';
     }else{
