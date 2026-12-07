@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<script>if(location.protocol==='http:'&&location.hostname!=='localhost')location.replace('https:'+location.href.slice(5));</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Foto · San Diego 2026</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#04121c">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+<!--
+  Foto del delegato con condividi / salva / mi piace (foto.html?u=<codice>).
+  Copia di galleria.html (stesse foto e video, stesso ordine di list.php):
+  sulle miniature solo il numero di cuori (non e' un pulsante); a tutto
+  schermo una barra in basso con ❤ (likes.php), Condividi (menu nativo del
+  telefono col file, da dl.php) e Salva (dl.php, che manda il file come
+  allegato; su iPhone apre il menu Condividi, dove c'e' "Salva immagine").
+  &f=<nome> apre subito quella foto. Link a parte, non collegato alle altre
+  pagine (deciso dall'utente 07/12/2026).
+-->
+
+<style>
+:root{
+  --bg:#04121c;
+  --bg-2:#12324a;
+  --ink:#fff;
+  --muted:rgba(255,255,255,.6);
+  --line:rgba(255,255,255,.18);
+}
+
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body{ margin:0; }
+body{
+  background:var(--bg);
+  background-image:radial-gradient(ellipse at top, var(--bg-2) 0%, var(--bg) 70%);
+  background-attachment:fixed;
+  color:var(--ink);
+  font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  min-height:100vh;
+}
+
+header{
+  position:sticky; top:0; z-index:5;
+  background:rgba(4,18,28,.88);
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line);
+  padding:calc(12px + env(safe-area-inset-top)) 16px 12px;
+  display:flex; align-items:center; gap:12px;
+}
+header .t{ flex:1; min-width:0; }
+header h1{
+  margin:0; font-size:15px; font-weight:400;
+  letter-spacing:.12em; text-transform:uppercase;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+header .s{ font-size:13px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+header a.go{
+  flex:none; color:#fff; text-decoration:none; font-size:14px;
+  padding:9px 14px; border-radius:40px;
+  border:1px solid rgba(255,255,255,.5);
+  background:rgba(255,255,255,.08);
+}
+
+main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
+
+/* mattoncini: ogni foto con le sue proporzioni, in colonne */
+.grid{ column-count:4; column-gap:10px; }
+@media (max-width:1100px){ .grid{ column-count:3; } }
+@media (max-width:700px){ .grid{ column-count:2; column-gap:6px; } }
+
+.tile{
+  display:block; width:100%; margin:0 0 10px; padding:0; border:0;
+  background:rgba(255,255,255,.06);
+  border-radius:10px; overflow:hidden; cursor:pointer;
+  break-inside:avoid; -webkit-column-break-inside:avoid;
+}
+@media (max-width:700px){ .tile{ margin-bottom:6px; border-radius:6px; } }
+.tile img{
+  width:100%; height:auto; display:block; pointer-events:none;
+  min-height:80px;
+  opacity:0; transition:opacity .4s;
+}
+.tile img.ok{ opacity:1; min-height:0; }
+/* video: anteprima con un ▶ disegnato sopra (non e' un pulsante: tutto il
+   mattoncino resta un solo tocco, come le foto) */
+.tile{ position:relative; }
+.tile video{ width:100%; height:auto; display:block; pointer-events:none; aspect-ratio:16/9; object-fit:cover; background:#000; }
+.tile .play{
+  position:absolute; left:50%; top:50%; width:54px; height:54px; margin:-27px 0 0 -27px;
+  border-radius:50%; background:rgba(0,0,0,.5); border:2px solid rgba(255,255,255,.85);
+  pointer-events:none;
+}
+.tile .play::after{
+  content:""; position:absolute; left:20px; top:15px;
+  border-style:solid; border-width:11px 0 11px 18px; border-color:transparent transparent transparent #fff;
+}
+.pane video{ max-width:100%; max-height:100%; display:block; pointer-events:none; }
+
+.empty, .err{ text-align:center; color:var(--muted); padding:60px 16px; font-size:16px; line-height:1.5; }
+
+/* ------------------------------------------------- a tutto schermo */
+#view{
+  position:fixed; inset:0; z-index:20;
+  background:#000;
+  display:flex; flex-direction:column;
+}
+#view.hidden{ display:none; }
+#viewTop{
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
+  color:#fff;
+}
+#viewCount{ font-size:14px; opacity:.7; font-variant-numeric:tabular-nums; }
+#viewClose{
+  border:0; cursor:pointer; font:inherit; font-size:18px;
+  border-radius:10px; padding:7px 13px;
+  background:rgba(255,255,255,.15); color:#fff;
+}
+#viewBox{
+  position:relative; flex:1; min-height:0; overflow:hidden;
+  touch-action:none;
+}
+#strip{
+  position:absolute; inset:0;
+  display:flex;
+  will-change:transform;
+}
+#strip.anim{ transition:transform .28s ease-out; }
+.pane{
+  flex:none; width:100%; height:100%;
+  display:flex; align-items:center; justify-content:center;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+.pane img{ max-width:100%; max-height:100%; object-fit:contain; display:block; user-select:none; -webkit-user-drag:none; }
+.nav{
+  position:absolute; top:50%; transform:translateY(-50%); z-index:2;
+  width:48px; height:72px; border:0; cursor:pointer;
+  background:rgba(255,255,255,.12); color:#fff; font-size:28px;
+}
+#prev{ left:0; border-radius:0 12px 12px 0; }
+#next{ right:0; border-radius:12px 0 0 12px; }
+@media (hover:none){ .nav{ display:none; } }
+
+/* cuori sulla miniatura: solo un'etichetta, il tocco resta del mattoncino */
+.tile .hearts{
+  position:absolute; right:6px; bottom:6px;
+  padding:3px 8px; border-radius:20px;
+  background:rgba(0,0,0,.55); color:#fff; font-size:13px; line-height:1.2;
+  pointer-events:none; font-variant-numeric:tabular-nums;
+}
+.tile .hearts.mine{ color:#ff5a7a; }
+
+/* barra delle azioni a tutto schermo */
+#viewBar{
+  display:flex; justify-content:center; gap:10px;
+  padding:10px 12px calc(12px + env(safe-area-inset-bottom));
+}
+#viewBar button{
+  flex:1; max-width:160px;
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  border:1px solid rgba(255,255,255,.35); border-radius:40px; cursor:pointer;
+  background:rgba(255,255,255,.1); color:#fff;
+  font:inherit; font-size:15px; padding:11px 10px;
+}
+#viewBar button:disabled{ opacity:.5; }
+#viewBar .ic{ font-size:19px; line-height:1; }
+#likeBtn.on{ border-color:#ff5a7a; background:rgba(255,90,122,.2); }
+#likeBtn.on .ic{ color:#ff5a7a; }
+#likeBtn .ic.pop{ animation:pop .35s ease-out; }
+@keyframes pop{ 50%{ transform:scale(1.45); } }
+.pane{ padding-bottom:0; }
+
+#toast{
+  position:fixed; left:50%; bottom:calc(90px + env(safe-area-inset-bottom)); z-index:30;
+  transform:translateX(-50%);
+  background:rgba(20,20,20,.92); color:#fff; font-size:14px;
+  padding:10px 16px; border-radius:10px; max-width:88vw; text-align:center;
+  opacity:0; transition:opacity .25s; pointer-events:none;
+}
+#toast.on{ opacity:1; }
+
+.hidden{ display:none !important; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="t">
+    <h1>Eternal Happiness · San Diego 2026</h1>
+    <div class="s" id="sub">Foto</div>
+  </div>
+  <a class="go" id="goSlide" href="index.html">&#9654; Slideshow</a>
+</header>
+
+<main id="main">
+  <div class="empty">Caricamento…</div>
+</main>
+
+<div id="view" class="hidden" role="dialog" aria-modal="true" aria-label="Foto a tutto schermo">
+  <div id="viewTop">
+    <div id="viewCount"></div>
+    <button id="viewClose" type="button" aria-label="Chiudi">&#10005;</button>
+  </div>
+  <div id="viewBox">
+    <div id="strip">
+      <div class="pane"></div><div class="pane"></div><div class="pane"></div>
+    </div>
+    <button class="nav" id="prev" type="button" aria-label="Precedente">&#8249;</button>
+    <button class="nav" id="next" type="button" aria-label="Successiva">&#8250;</button>
+  </div>
+  <div id="viewBar">
+    <button id="likeBtn" type="button" aria-pressed="false"><span class="ic">&#9825;</span><span id="likeN">Mi piace</span></button>
+    <button id="shareBtn" type="button"><span class="ic">&#10150;</span>Condividi</button>
+    <button id="saveBtn" type="button"><span class="ic">&#8681;</span>Salva</button>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+
+  const $ = id => document.getElementById(id);
+
+  const HOST = 'https://www.amalfibelvedere.it/sandiego/';
+  const USER = (new URLSearchParams(location.search).get('u') || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  const USER_Q = USER ? 'u=' + encodeURIComponent(USER) : '';
+
+  const img = (name, w) => HOST + 'img.php?f=' + encodeURIComponent(name) + '&w=' + w;
+  const FULL_W = 1920;
+
+  if(USER_Q) $('goSlide').href = 'index.html?' + USER_Q;
+
+  let items = [];     // nomi delle foto, nell'ordine dello slideshow
+  let current = -1;
+  let shownKey = '';  // per non ridisegnare la griglia se non e' cambiato niente
+  let tiles = {};     // nome -> etichetta dei cuori sulla miniatura
+  let START = (new URLSearchParams(location.search).get('f') || '').trim();
+
+  // ------------------------------------------------------ mi piace
+  // id anonimo del telefono: un like per foto per telefono
+  let DEV = '';
+  try{ DEV = localStorage.getItem('sd-dev') || ''; }catch(e){}
+  if(!/^[a-f0-9-]{36}$/.test(DEV)){
+    DEV = (crypto.randomUUID ? crypto.randomUUID()
+      : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
+    try{ localStorage.setItem('sd-dev', DEV); }catch(e){}
+  }
+
+  let counts = {};          // nome -> numero di cuori
+  let mine = new Set();     // nomi a cui questo telefono ha messo il cuore
+  const pending = new Set();
+
+  async function loadLikes(){
+    if(!USER) return;
+    try{
+      const r = await fetch(HOST + 'likes.php?a=get&' + USER_Q + '&d=' + DEV + '&cb=' + Date.now(), { cache:'no-store' });
+      const d = await r.json();
+      if(!d || !d.ok) return;
+      // un cuore appena toccato e non ancora confermato resta come l'ha messo l'utente
+      pending.forEach(n => { d.counts[n] = counts[n] || 0; if(mine.has(n)) d.mine.push(n); else d.mine = d.mine.filter(x => x !== n); });
+      counts = d.counts || {};
+      mine = new Set(d.mine || []);
+      paintHearts();
+      paintBar();
+    }catch(e){}
+  }
+
+  function paintHearts(){
+    Object.keys(tiles).forEach(n => {
+      const el = tiles[n], c = counts[n] || 0;
+      el.classList.toggle('hidden', !c);
+      el.classList.toggle('mine', mine.has(n));
+      el.textContent = '♥ ' + c;
+    });
+  }
+
+  function paintBar(){
+    if(current < 0 || !items[current]) return;
+    const n = items[current].name, c = counts[n] || 0, on = mine.has(n);
+    $('likeBtn').classList.toggle('on', on);
+    $('likeBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('likeBtn').querySelector('.ic').innerHTML = on ? '&#9829;' : '&#9825;';
+    $('likeN').textContent = c ? String(c) : 'Mi piace';
+  }
+
+  async function toggleLike(){
+    if(current < 0 || !USER) return;
+    const n = items[current].name;
+    if(pending.has(n)) return;
+    const was = mine.has(n);
+    // subito a schermo, poi il server conferma
+    if(was){ mine.delete(n); counts[n] = Math.max(0, (counts[n] || 1) - 1); }
+    else{ mine.add(n); counts[n] = (counts[n] || 0) + 1; }
+    const ic = $('likeBtn').querySelector('.ic');
+    ic.classList.remove('pop'); void ic.offsetWidth; if(!was) ic.classList.add('pop');
+    paintBar(); paintHearts();
+    pending.add(n);
+    try{
+      const body = new URLSearchParams({ a:'toggle', u:USER, f:n, d:DEV });
+      const r = await fetch(HOST + 'likes.php', { method:'POST', body });
+      const d = await r.json();
+      if(!d || !d.ok) throw 0;
+      if(d.liked) mine.add(n); else mine.delete(n);
+      counts[n] = d.count;
+    }catch(e){
+      if(was){ mine.add(n); counts[n] = (counts[n] || 0) + 1; }
+      else{ mine.delete(n); counts[n] = Math.max(0, (counts[n] || 1) - 1); }
+      toast('Non riuscito: controlla la connessione');
+    }
+    pending.delete(n);
+    paintBar(); paintHearts();
+  }
+
+  // ------------------------------------------------ condividi / salva
+  const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const dlUrl = it => HOST + 'dl.php?f=' + encodeURIComponent(it.name);
+  const fileName = it => 'sandiego2026-' + it.name.split('/').pop();
+
+  // il file della foto in vista si scarica in anticipo: il menu Condividi va
+  // aperto subito dopo il tocco, altrimenti il telefono (iPhone) lo rifiuta
+  const blobs = new Map();   // nome -> Promise<File|null>
+  function getFile(it){
+    if(!blobs.has(it.name)){
+      const p = fetch(dlUrl(it)).then(r => r.ok ? r.blob() : null).then(b => {
+        if(!b) return null;
+        const f = new File([b], fileName(it), { type: b.type || (it.video ? 'video/mp4' : 'image/jpeg') });
+        return f;
+      }).catch(() => null);
+      p.then(f => { p._file = f; if(!f) blobs.delete(it.name); });
+      blobs.set(it.name, p);
+      // ne tiene poche: i video pesano
+      while(blobs.size > 4) blobs.delete(blobs.keys().next().value);
+    }
+    return blobs.get(it.name);
+  }
+  function prefetch(it){
+    if(it && !it.video && navigator.canShare) getFile(it);
+  }
+
+  const canShareFiles = f => { try{ return !!(navigator.canShare && navigator.canShare({ files:[f] })); }catch(e){ return false; } };
+
+  let busyShare = false;
+  async function shareCurrent(){
+    if(current < 0 || busyShare) return;
+    const it = items[current];
+    if(navigator.share && navigator.canShare){
+      const p = getFile(it);
+      let f = p._file;
+      if(!f){
+        busyShare = true;
+        $('shareBtn').disabled = $('saveBtn').disabled = true;
+        toast(it.video ? 'Preparo il video…' : 'Preparo la foto…', 60000);
+        f = await p;
+        busyShare = false;
+        $('shareBtn').disabled = $('saveBtn').disabled = false;
+        toast('');
+      }
+      if(f && canShareFiles(f)){
+        try{
+          await navigator.share({ files:[f] });
+        }catch(e){
+          // il telefono vuole un tocco "fresco": il file ora e' pronto
+          if(e && e.name === 'NotAllowedError') toast('Pronto: tocca di nuovo');
+        }
+        return;
+      }
+    }
+    // niente condivisione di file: il link alla foto
+    const link = it.video ? it.url : img(it.name, FULL_W);
+    if(navigator.share){
+      try{ await navigator.share({ url: link }); }catch(e){}
+      return;
+    }
+    try{ await navigator.clipboard.writeText(link); toast('Link copiato'); }
+    catch(e){ toast('Impossibile condividere da questo browser'); }
+  }
+
+  function saveCurrent(){
+    if(current < 0) return;
+    const it = items[current];
+    // iPhone: lo scaricamento finisce in File, non in Foto; dal menu
+    // Condividi c'e' "Salva immagine" / "Salva video"
+    if(IOS && navigator.share && navigator.canShare){ shareCurrent(); return; }
+    const a = document.createElement('a');
+    a.href = dlUrl(it);
+    a.rel = 'noopener';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast('Download avviato');
+  }
+
+  let toastT = null;
+  function toast(msg, ms){
+    const el = $('toast');
+    clearTimeout(toastT);
+    if(!msg){ el.classList.remove('on'); return; }
+    el.textContent = msg;
+    el.classList.add('on');
+    toastT = setTimeout(() => el.classList.remove('on'), ms || 2200);
+  }
+
+  $('likeBtn').addEventListener('click', toggleLike);
+  $('shareBtn').addEventListener('click', shareCurrent);
+  $('saveBtn').addEventListener('click', saveCurrent);
+  if(!USER) $('likeBtn').classList.add('hidden');
+  // cuori degli altri: ogni 30 s a pagina visibile
+  setInterval(() => { if(document.visibilityState === 'visible') loadLikes(); }, 30000);
+
+  // ----------------------------------------------------------- elenco
+
+  // stesso ordine dello slideshow: prima le voci 'photo' dell'ordine salvato
+  // (quelle messe da parte saltate), poi le foto mai ordinate, per nome
+  function playlist(data){
+    const files = Array.isArray(data.files) ? data.files : [];
+    const order = Array.isArray(data.order) ? data.order : [];
+    const known = new Set(files.map(f => f.name));
+    const used = new Set();
+    const out = [];
+
+    const byName = {};
+    files.forEach(f => { byName[f.name] = f; });
+    const entry = n => {
+      const f = byName[n] || {};
+      return f.video ? { name: n, video: true, url: f.url, poster: f.poster || null } : { name: n };
+    };
+
+    order.forEach(e => {
+      const name = typeof e === 'string' ? e : (e && (e.type === 'photo' || e.type === 'video') ? e.name : null);
+      if(!name || !known.has(name) || used.has(name)) return;
+      used.add(name);
+      if(e && e.off) return;
+      out.push(entry(name));
+    });
+
+    files.filter(f => !used.has(f.name) && (f.video || /\.(jpe?g|png|webp|gif)$/i.test(f.name)))
+      .map(f => f.name)
+      .sort()
+      .forEach(n => out.push(entry(n)));
+
+    return out;
+  }
+
+  async function load(){
+    let data;
+    try{
+      // v=1: questa pagina sa mostrare anche i video
+      const r = await fetch(HOST + 'list.php?' + (USER_Q ? USER_Q + '&v=1&' : '') + 'cb=' + Date.now(), { cache:'no-store' });
+      data = await r.json();
+    }catch(e){
+      if(!items.length) $('main').innerHTML = '<div class="err">Impossibile caricare la galleria.<br>Controlla la connessione e ricarica la pagina.</div>';
+      return;
+    }
+
+    const list = playlist(data || {});
+    const key = list.map(it => it.name + (it.poster ? '+p' : '')).join('|');
+    if(key === shownKey) return;
+    shownKey = key;
+    items = list;
+
+    const nv = items.filter(it => it.video).length, np = items.length - nv;
+    $('sub').textContent = np + ' foto' + (nv ? ' · ' + nv + ' video' : '');
+    tiles = {};
+
+    const main = $('main');
+    main.innerHTML = '';
+
+    if(!items.length){
+      main.innerHTML = '<div class="empty">Ancora nessuna foto.</div>';
+      return;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+
+    items.forEach((it, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tile';
+      b.setAttribute('aria-label', (it.video ? 'Video ' : 'Foto ') + (idx + 1));
+
+      if(it.video && !it.poster){
+        // anteprima non arrivata: il primo fotogramma del video
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.preload = 'metadata';
+        v.src = it.url + '#t=0.5';
+        b.appendChild(v);
+      }else{
+        const im = document.createElement('img');
+        im.loading = 'lazy';
+        im.decoding = 'async';
+        im.alt = '';
+        im.onload = () => im.classList.add('ok');
+        im.src = it.video ? it.poster : img(it.name, 640);
+        b.appendChild(im);
+      }
+      if(it.video){
+        const p = document.createElement('span');
+        p.className = 'play';
+        b.appendChild(p);
+      }
+      const h = document.createElement('span');
+      h.className = 'hearts hidden';
+      b.appendChild(h);
+      tiles[it.name] = h;
+
+      b.addEventListener('click', () => open(idx));
+      grid.appendChild(b);
+    });
+
+    main.appendChild(grid);
+    paintHearts();
+
+    // link a una foto precisa (&f=nome): la si apre una volta sola
+    if(START){
+      const i = items.findIndex(it => it.name === START);
+      START = '';
+      if(i >= 0) open(i);
+    }
+  }
+
+  // -------------------------------------------------- a tutto schermo
+  // tre pannelli affiancati (precedente, corrente, successiva): il dito
+  // trascina la striscia, al rilascio si scivola sul vicino o si torna
+
+  const strip = $('strip');
+  const panes = strip.querySelectorAll('.pane');
+
+  // centre = il pannello in vista: solo li' il video parte (muto, a ripetizione);
+  // ai lati del video basta l'anteprima
+  function fill(pane, i, centre){
+    pane.querySelectorAll('video').forEach(v => { try{ v.pause(); }catch(e){} });
+    pane.innerHTML = '';
+    if(i < 0 || i >= items.length) return;
+    const it = items[i];
+    let el;
+    if(it.video && (centre || !it.poster)){
+      el = document.createElement('video');
+      el.muted = true;
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.loop = true;
+      el.preload = centre ? 'auto' : 'metadata';
+      if(it.poster) el.poster = it.poster;
+      el.src = centre ? it.url : it.url + '#t=0.5';
+      if(centre){
+        el.autoplay = true;
+        const p = el.play();
+        if(p && p.catch) p.catch(() => {});
+      }
+    }else{
+      el = document.createElement('img');
+      el.alt = '';
+      el.draggable = false;
+      el.src = it.video ? it.poster : img(it.name, FULL_W);
+    }
+    pane.appendChild(el);
+  }
+
+  function place(dx, animate){
+    strip.classList.toggle('anim', !!animate);
+    strip.style.transform = 'translateX(calc(-100% + ' + dx + 'px))';
+  }
+
+  function show(i){
+    if(i < 0 || i >= items.length) return;
+    current = i;
+    fill(panes[0], i - 1, false);
+    fill(panes[1], i, true);
+    fill(panes[2], i + 1, false);
+    place(0, false);
+    $('viewCount').textContent = (i + 1) + ' / ' + items.length;
+    $('prev').classList.toggle('hidden', i === 0);
+    $('next').classList.toggle('hidden', i === items.length - 1);
+    paintBar();
+    prefetch(items[i]);
+    // quella dopo ancora, gia' in arrivo
+    if(items[i + 2] && !items[i + 2].video) new Image().src = img(items[i + 2].name, FULL_W);
+  }
+
+  // durante lo scivolamento: a che foto si arriva, e il timer che ci porta
+  let busy = false, busyTo = -1, busyTimer = null;
+
+  function settle(){
+    if(!busy) return;
+    clearTimeout(busyTimer);
+    busy = false;
+    show(busyTo);
+  }
+
+  function go(step){
+    // un tocco nuovo mentre la striscia scorre ancora non va perso:
+    // si chiude subito lo scivolamento in corso e si riparte da li'
+    settle();
+    const to = current + step;
+    if(to < 0 || to >= items.length){ place(0, true); return; }
+    busy = true;
+    busyTo = to;
+    place(-step * $('viewBox').clientWidth, true);
+    busyTimer = setTimeout(settle, 290);
+  }
+
+  function open(i){
+    $('view').classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    show(i);
+    if(location.hash !== '#foto') history.pushState({ v: 1 }, '', '#foto');
+  }
+
+  function close(fromHistory){
+    panes.forEach(p => { p.querySelectorAll('video').forEach(v => { try{ v.pause(); }catch(e){} }); p.innerHTML = ''; });
+    $('view').classList.add('hidden');
+    document.body.style.overflow = '';
+    current = -1;
+    if(!fromHistory && location.hash === '#foto') history.back();
+  }
+
+  $('prev').addEventListener('click', () => go(-1));
+  $('next').addEventListener('click', () => go(1));
+  $('viewClose').addEventListener('click', () => close(false));
+
+  // il tasto indietro del telefono chiude la foto invece di uscire
+  window.addEventListener('popstate', () => { if(current >= 0) close(true); });
+
+  document.addEventListener('keydown', e => {
+    if(current < 0) return;
+    if(e.key === 'Escape') close(false);
+    else if(e.key === 'ArrowLeft') go(-1);
+    else if(e.key === 'ArrowRight') go(1);
+  });
+
+  // trascinamento col dito (o col mouse)
+  let x0 = null, y0 = 0, dx = 0, horiz = null;
+  const box = $('viewBox');
+
+  box.addEventListener('pointerdown', e => {
+    if(e.target.closest('.nav')) return;
+    if(e.pointerType === 'mouse' && e.button !== 0) return;
+    settle();
+    x0 = e.clientX; y0 = e.clientY; dx = 0; horiz = null;
+    box.setPointerCapture(e.pointerId);
+  });
+
+  box.addEventListener('pointermove', e => {
+    if(x0 === null) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if(horiz === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) horiz = Math.abs(mx) > Math.abs(my);
+    if(!horiz) return;
+    dx = mx;
+    // ai bordi la striscia fa resistenza
+    if((current === 0 && dx > 0) || (current === items.length - 1 && dx < 0)) dx /= 3;
+    place(dx, false);
+  });
+
+  function release(){
+    if(x0 === null) return;
+    x0 = null;
+    if(!horiz) return;
+    const w = box.clientWidth;
+    if(Math.abs(dx) > Math.min(80, w * 0.18)) go(dx < 0 ? 1 : -1);
+    else place(0, true);
+  }
+  // il trascinamento nativo dell'immagine annullerebbe lo swipe (pointercancel)
+  box.addEventListener('dragstart', e => e.preventDefault());
+  box.addEventListener('pointerup', release);
+  box.addEventListener('pointercancel', release);
+
+  // girando il telefono la striscia va rimessa a posto
+  window.addEventListener('resize', () => { if(current >= 0 && !busy) place(0, false); });
+
+  // tornando sulla pagina, le foto nuove
+  document.addEventListener('visibilitychange', () => {
+    if(document.visibilityState === 'visible'){ if(current < 0) load(); loadLikes(); }
+  });
+
+  if(location.hash === '#foto') history.replaceState(null, '', location.pathname + location.search);
+  load();
+  loadLikes();
+
+})();
+</script>
+</body>
+</html>
