@@ -213,7 +213,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
   </div>
   <div id="viewBar">
     <button id="likeBtn" type="button" aria-pressed="false"><span class="ic">&#9825;</span><span id="likeN">Mi piace</span></button>
-    <button id="shareBtn" type="button"><span class="ic">&#10150;</span>Condividi</button>
+    <button id="sendBtn" type="button"><span class="ic">&#10150;</span>Condividi</button>
     <button id="saveBtn" type="button"><span class="ic">&#8681;</span>Salva</button>
   </div>
 </div>
@@ -352,11 +352,11 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
       let f = p._file;
       if(!f){
         busyShare = true;
-        $('shareBtn').disabled = $('saveBtn').disabled = true;
+        $('sendBtn').disabled = $('saveBtn').disabled = true;
         toast(it.video ? 'Preparo il video…' : 'Preparo la foto…', 60000);
         f = await p;
         busyShare = false;
-        $('shareBtn').disabled = $('saveBtn').disabled = false;
+        $('sendBtn').disabled = $('saveBtn').disabled = false;
         toast('');
       }
       if(f && canShareFiles(f)){
@@ -405,7 +405,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
   }
 
   $('likeBtn').addEventListener('click', toggleLike);
-  $('shareBtn').addEventListener('click', shareCurrent);
+  $('sendBtn').addEventListener('click', shareCurrent);
   $('saveBtn').addEventListener('click', saveCurrent);
   if(!USER) $('likeBtn').classList.add('hidden');
   // cuori degli altri: ogni 30 s a pagina visibile
