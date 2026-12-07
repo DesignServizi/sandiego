@@ -113,7 +113,13 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
   padding:calc(10px + env(safe-area-inset-top)) 12px 10px;
   color:#fff;
 }
-#viewCount{ font-size:14px; opacity:.7; font-variant-numeric:tabular-nums; }
+#viewCount{ flex:1; font-size:14px; opacity:.7; font-variant-numeric:tabular-nums; }
+#soundBtn{
+  border:0; cursor:pointer; font:inherit; font-size:18px;
+  border-radius:10px; padding:7px 13px;
+  background:rgba(255,255,255,.15); color:#fff;
+}
+#soundBtn.on{ background:rgba(255,255,255,.32); }
 #viewClose{
   border:0; cursor:pointer; font:inherit; font-size:18px;
   border-radius:10px; padding:7px 13px;
@@ -202,6 +208,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
 <div id="view" class="hidden" role="dialog" aria-modal="true" aria-label="Foto a tutto schermo">
   <div id="viewTop">
     <div id="viewCount"></div>
+    <button id="soundBtn" class="hidden" type="button" aria-pressed="false" aria-label="Audio">&#128263;</button>
     <button id="viewClose" type="button" aria-label="Chiudi">&#10005;</button>
   </div>
   <div id="viewBox">
@@ -404,6 +411,29 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
     toastT = setTimeout(() => el.classList.remove('on'), ms || 2200);
   }
 
+  // ------------------------------------------------------- audio video
+  // spento all'apertura; acceso resta acceso passando da un video all'altro
+  let soundOn = false;
+
+  function paintSound(){
+    const isVid = current >= 0 && items[current] && items[current].video;
+    $('soundBtn').classList.toggle('hidden', !isVid);
+    $('soundBtn').classList.toggle('on', soundOn);
+    $('soundBtn').setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    $('soundBtn').innerHTML = soundOn ? '&#128266;' : '&#128263;';
+  }
+
+  $('soundBtn').addEventListener('click', () => {
+    soundOn = !soundOn;
+    const v = panes[1].querySelector('video');
+    if(v){
+      v.muted = !soundOn;
+      const p = v.play();
+      if(p && p.catch) p.catch(() => {});
+    }
+    paintSound();
+  });
+
   $('likeBtn').addEventListener('click', toggleLike);
   $('sendBtn').addEventListener('click', shareCurrent);
   $('saveBtn').addEventListener('click', saveCurrent);
@@ -542,7 +572,8 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
     let el;
     if(it.video && (centre || !it.poster)){
       el = document.createElement('video');
-      el.muted = true;
+      // audio solo nel pannello centrale e solo se acceso col tasto 🔊
+      el.muted = !(centre && soundOn);
       el.playsInline = true;
       el.setAttribute('playsinline', '');
       el.loop = true;
@@ -552,7 +583,17 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
       if(centre){
         el.autoplay = true;
         const p = el.play();
-        if(p && p.catch) p.catch(() => {});
+        if(p && p.catch) p.catch(() => {
+          // il browser non lascia partire l'audio senza un tocco: muto, e il
+          // tasto torna spento (un tocco sul tasto lo riaccende)
+          if(!el.muted){
+            el.muted = true;
+            soundOn = false;
+            paintSound();
+            const q = el.play();
+            if(q && q.catch) q.catch(() => {});
+          }
+        });
       }
     }else{
       el = document.createElement('img');
@@ -580,6 +621,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
     $('prev').classList.toggle('hidden', i === 0);
     $('next').classList.toggle('hidden', i === items.length - 1);
     paintBar();
+    paintSound();
     prefetch(items[i]);
     // quella dopo ancora, gia' in arrivo
     if(items[i + 2] && !items[i + 2].video) new Image().src = img(items[i + 2].name, FULL_W);
