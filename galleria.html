@@ -336,6 +336,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
   function show(i){
     if(i < 0 || i >= items.length) return;
     current = i;
+    zs = 1; ztx = 0; zty = 0; pinch = null; pan = null;   // foto nuova, grandezza normale
     fill(panes[0], i - 1, false);
     fill(panes[1], i, true);
     fill(panes[2], i + 1, false);
@@ -398,21 +399,117 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
     else if(e.key === 'ArrowRight') go(1);
   });
 
-  // trascinamento col dito (o col mouse)
+  // trascinamento col dito (o col mouse) e zoom
+  // Le foto (non i video) si ingrandiscono col pizzico a due dita (fino a 4x)
+  // o col doppio tocco; da ingrandita un dito sposta la foto e lo swipe alla
+  // vicina torna solo a grandezza normale.
   let x0 = null, y0 = 0, dx = 0, horiz = null;
   const box = $('viewBox');
+
+  const ZMAX = 4, ZTAP = 2.5;
+  let zs = 1, ztx = 0, zty = 0;      // scala e spostamento della foto in vista
+  const pts = new Map();             // dita appoggiate: id -> {x, y}
+  let pinch = null;                  // stato all'inizio del pizzico
+  let pan = null;                    // stato all'inizio dello spostamento da ingrandita
+  let moved = false, lastTap = 0, lastTapX = 0, lastTapY = 0;
+
+  const zImg = () => { const el = panes[1].firstElementChild; return el && el.tagName === 'IMG' ? el : null; };
+
+  // centro della foto a grandezza normale, in coordinate dello schermo
+  function zCentre(im){
+    const r = im.getBoundingClientRect();
+    return { x: r.left + r.width / 2 - ztx, y: r.top + r.height / 2 - zty };
+  }
+
+  function zApply(animate){
+    const im = zImg();
+    if(!im) return;
+    // dentro i bordi: la foto ingrandita non lascia vuoti ai lati
+    const mx = Math.max(0, (im.offsetWidth * zs - box.clientWidth) / 2);
+    const my = Math.max(0, (im.offsetHeight * zs - box.clientHeight) / 2);
+    ztx = Math.min(mx, Math.max(-mx, ztx));
+    zty = Math.min(my, Math.max(-my, zty));
+    im.style.transition = animate ? 'transform .25s ease-out' : '';
+    im.style.transform = zs === 1 ? '' : 'translate(' + ztx + 'px,' + zty + 'px) scale(' + zs + ')';
+  }
+
+  function zReset(animate){
+    zs = 1; ztx = 0; zty = 0; pinch = null; pan = null;
+    zApply(animate);
+  }
+
+  // doppio tocco: ingrandisce tenendo fermo il punto toccato
+  function zoomAt(x, y, s){
+    const im = zImg();
+    if(!im) return;
+    const c = zCentre(im);
+    zs = s;
+    ztx = -(x - c.x) * (s - 1);
+    zty = -(y - c.y) * (s - 1);
+    zApply(true);
+  }
+
+  function pinchStart(){
+    const im = zImg();
+    const [a, b] = [...pts.values()];
+    const c = zCentre(im);
+    const mx = (a.x + b.x) / 2 - c.x, my = (a.y + b.y) / 2 - c.y;
+    // il punto della foto sotto le dita resta sotto le dita
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: zs, c, px: (mx - ztx) / zs, py: (my - zty) / zs };
+    pan = null;
+    lastTap = 0;
+  }
 
   box.addEventListener('pointerdown', e => {
     if(e.target.closest('.nav')) return;
     if(e.pointerType === 'mouse' && e.button !== 0) return;
-    settle();
-    x0 = e.clientX; y0 = e.clientY; dx = 0; horiz = null;
     box.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    moved = false;
+
+    if(pts.size === 2 && zImg()){
+      // secondo dito: niente swipe, si ingrandisce
+      if(x0 !== null && horiz) place(0, true);
+      x0 = null;
+      pinchStart();
+      return;
+    }
+    if(pts.size > 1) return;
+
+    settle();
+    if(zs > 1){
+      pan = { x: e.clientX, y: e.clientY, tx: ztx, ty: zty };
+      return;
+    }
+    x0 = e.clientX; y0 = e.clientY; dx = 0; horiz = null;
   });
 
   box.addEventListener('pointermove', e => {
+    if(!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if(pinch && pts.size >= 2){
+      const [a, b] = [...pts.values()];
+      zs = Math.min(ZMAX, Math.max(1, pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d));
+      ztx = (a.x + b.x) / 2 - pinch.c.x - pinch.px * zs;
+      zty = (a.y + b.y) / 2 - pinch.c.y - pinch.py * zs;
+      zApply(false);
+      moved = true;
+      return;
+    }
+
+    if(pan){
+      const mx = e.clientX - pan.x, my = e.clientY - pan.y;
+      if(Math.abs(mx) > 6 || Math.abs(my) > 6) moved = true;
+      ztx = pan.tx + mx;
+      zty = pan.ty + my;
+      zApply(false);
+      return;
+    }
+
     if(x0 === null) return;
     const mx = e.clientX - x0, my = e.clientY - y0;
+    if(Math.abs(mx) > 8 || Math.abs(my) > 8) moved = true;
     if(horiz === null && (Math.abs(mx) > 8 || Math.abs(my) > 8)) horiz = Math.abs(mx) > Math.abs(my);
     if(!horiz) return;
     dx = mx;
@@ -421,7 +518,37 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
     place(dx, false);
   });
 
-  function release(){
+  function release(e){
+    const p = pts.get(e.pointerId);
+    pts.delete(e.pointerId);
+
+    if(pinch){
+      if(pts.size < 2){
+        pinch = null;
+        if(zs < 1.05) zReset(true);
+        else if(pts.size === 1){
+          // resta un dito: continua spostando
+          const q = [...pts.values()][0];
+          pan = { x: q.x, y: q.y, tx: ztx, ty: zty };
+        }
+      }
+      return;
+    }
+    if(pts.size) return;
+    pan = null;
+
+    // doppio tocco (o doppio clic) sulla foto
+    if(e.type === 'pointerup' && !moved && p && zImg()){
+      const now = Date.now();
+      if(now - lastTap < 320 && Math.hypot(p.x - lastTapX, p.y - lastTapY) < 40){
+        lastTap = 0;
+        x0 = null;
+        if(zs > 1) zReset(true); else zoomAt(p.x, p.y, ZTAP);
+        return;
+      }
+      lastTap = now; lastTapX = p.x; lastTapY = p.y;
+    }
+
     if(x0 === null) return;
     x0 = null;
     if(!horiz) return;
@@ -435,7 +562,7 @@ main{ max-width:1500px; margin:0 auto; padding:12px 12px 32px; }
   box.addEventListener('pointercancel', release);
 
   // girando il telefono la striscia va rimessa a posto
-  window.addEventListener('resize', () => { if(current >= 0 && !busy) place(0, false); });
+  window.addEventListener('resize', () => { if(current >= 0 && !busy){ place(0, false); zReset(false); } });
 
   // tornando sulla pagina, le foto nuove
   document.addEventListener('visibilitychange', () => {
